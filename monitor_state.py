@@ -1,44 +1,45 @@
-import smtplib
+import os
 import json
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 
-# Load configuration
 with open("config.json", "r") as file:
     config = json.load(file)
 
+LOG_FOLDER = config["default_folder"]
 
-def send_email(subject, body):
 
-    if not config["email_alert_enabled"]:
-        return
+def check_all_logs():
 
-    try:
-        msg = MIMEMultipart()
+    folder_errors = {}
 
-        msg["From"] = config["sender_email"]
-        msg["To"] = config["receiver_email"]
-        msg["Subject"] = subject
+    # Check each immediate subfolder
+    for folder in os.listdir(LOG_FOLDER):
 
-        msg.attach(MIMEText(body, "plain"))
+        folder_path = os.path.join(LOG_FOLDER, folder)
 
-        server = smtplib.SMTP(
-            config["smtp_server"],
-            config["smtp_port"]
-        )
+        if not os.path.isdir(folder_path):
+            continue
 
-        server.starttls()
+        error_count = 0
 
-        server.login(
-            config["sender_email"],
-            config["sender_password"]
-        )
+        for root, dirs, files in os.walk(folder_path):
 
-        server.send_message(msg)
+            for file in files:
 
-        server.quit()
+                if file.endswith(".log") or file.endswith(".txt"):
 
-        print("✅ Email Sent Successfully")
+                    file_path = os.path.join(root, file)
 
-    except Exception as e:
-        print("Email Error:", e)
+                    try:
+                        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+
+                            for line in f:
+
+                                if "ERROR" in line.upper():
+                                    error_count += 1
+
+                    except Exception as e:
+                        print(e)
+
+        folder_errors[folder] = error_count
+
+    return folder_errors
