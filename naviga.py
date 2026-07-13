@@ -5,6 +5,10 @@ from datetime import datetime, date
 import pandas as pd
 
 
+selected_date = st.session_state.get("selected_date")
+selected_type = st.session_state.get("selected_type")
+auto_search = st.session_state.get("open_from_analytics", False)
+
 st.set_page_config(
     page_title="Log Reader",
     page_icon="📁",
@@ -25,15 +29,13 @@ ROWS_PER_PAGE = config["ROWS_PER_PAGE"]
 # -----------------------------
 st.markdown("""
 <style>
-
-
-            
 /* Main Background */
 .stApp{
     background:
         radial-gradient(circle at top left, #1e3a8a 0%, transparent 35%),
         radial-gradient(circle at top right, #7c3aed 0%, transparent 35%),
         radial-gradient(circle at bottom left, #0891b2 0%, transparent 35%),
+        radial-gradient(circle at bottom right, #0891b2 0%, transparent 35%);
         #020617;
 }
 
@@ -56,16 +58,6 @@ st.markdown("""
     box-shadow:
         0px 0px 20px rgba(124,58,237,0.5);
 }
-
-# /* Labels */
-# label,
-# .stDateInput label,
-# .stMultiSelect label{
-#     color:#38bdf8 !important;
-#     font-size:18px !important;
-#     font-weight:bold !important;
-#     text-transform:uppercase;
-# }
 
    div[data-testid="stWidgetLabel"] label{
     color:#38bdf8 !important;
@@ -132,46 +124,11 @@ div[data-testid="stMultiSelect"] span {
 
     transform:scale(1.05);
 }
-
-/* Dashboard Cards */
-.metric-card{
-    background:
-        linear-gradient(
-            145deg,
-            rgba(30,41,59,0.95),
-            rgba(15,23,42,0.95)
-        );
-
-    border:1px solid #475569;
-
-    border-radius:5px;
-
-    box-shadow:
-        0px 8px 25px rgba(0,0,0,0.4);
-
-    padding:5px;
-}
-
-/* Card Titles */
-.metric-title{
-    color:#38bdf8;
-    font-size:20px;
-    font-weight:bold;
-}
-
-/* Card Values */
-.metric-value{
-    color:white;
-    font-size:20px;
-    font-weight:bold;
-}
-
+            
 /* Pagination */
 h1{
     color:#38bdf8 !important;
 }
-            
-
 </style>
 """, unsafe_allow_html=True)
 
@@ -193,18 +150,22 @@ def get_folders(folder_path):
         if os.path.isdir(os.path.join(folder_path,item)):
             folders.append(item)
     return folders
-
-
 folders = get_folders(folder_path)
 
-# #========== TYPE FILTER ==========
-type_options = ["Error", "Info", "Warn"]
+
+#========== TYPE FILTER ==========
+# type_options = ["Error", "Info", "Warn"]
 
 def folder_changed():
     selected = st.session_state.folder_select
 
-    # If nothing selected -> All
+    # Nothing selected -> All
     if not selected:
+        st.session_state.folder_select = ["All"]
+        return
+
+    # If all folders are selected manually
+    if set(selected) == set(folders):
         st.session_state.folder_select = ["All"]
         return
 
@@ -219,18 +180,28 @@ def folder_changed():
                 x for x in selected if x != "All"
             ]
 
+type_options = ["ERROR", "INFO", "WARN"]
 
 def type_changed():
     selected = st.session_state.type_select
 
+    # Nothing selected -> All
     if not selected:
         st.session_state.type_select = ["All"]
         return
 
+    # If all types are selected manually
+    if set(selected) == set(type_options):
+        st.session_state.type_select = ["All"]
+        return
+
+    # If All + others selected
     if "All" in selected and len(selected) > 1:
         if selected[-1] == "All":
+            # User clicked All last
             st.session_state.type_select = ["All"]
         else:
+            # User clicked another type
             st.session_state.type_select = [
                 x for x in selected if x != "All"
             ]
@@ -238,39 +209,56 @@ def type_changed():
 # -----------------------------
 # FILTERS
 # -----------------------------
-col1,col2,col3,col4,col5 = st.columns([2,2,2,2,1])
+default_date = st.session_state.get("selected_date", date.today())
 
+if st.session_state.get("open_from_analytics", False):
+    default_folder = [st.session_state.get("selected_folder")]
+    default_type = [st.session_state.get("selected_type")]
+else:
+    default_folder = ["All"]
+    default_type = ["All"]
+
+if st.session_state.get("open_from_analytics", False):
+
+    st.session_state["folder_select"] = default_folder
+    st.session_state["type_select"] = default_type
+
+
+col1,col2,col3,col4,col5 = st.columns([2,2,2,2,1])
 with col1:
     date_from = st.date_input(
-        "DATE FROM",
-        value=date.today()
-    )
+    "From Date",
+    value=default_date,
+    format="YYYY/MM/DD",
+    help="Select a date from the calendar or enter it as YYYY/MM/DD."
+    
+)
 
 with col2:
     date_to = st.date_input(
-        "DATE TO",
-        value=date.today()
-    )
-
+    "To Date",
+    value=default_date,
+    format="YYYY/MM/DD",
+    help="Select a date from the calendar or enter it as YYYY/MM/DD."
+)
 with col3:
-
     folder = st.multiselect(
-        "SELECT FOLDER",
+        "Select Folder",
         ["All"] + folders,
-        default=["All"],
+        default=default_folder,
         key="folder_select",
         on_change=folder_changed
     )
 with col4:
-
+   
     log_type = st.multiselect(
-        "TYPE",
-        ["All", "INFO", "WARN", "ERROR"],
-        default=["All"],
-        key="type_select",
-        on_change=type_changed
-    )
-
+    "TYPE",
+    ["All"] + type_options,
+    default=default_type,
+    key="type_select",
+    on_change=type_changed
+)
+    
 # Folder filter
 if not folder or "All" in folder:
     folders_to_search = folders
@@ -286,15 +274,17 @@ else:
 with col5:
     st.write("")
     st.write("")
-    search_clicked = st.button(
-        "🔍 Search",
-        use_container_width=True
-    )
+    search_clicked = st.button("Search")
 
-    
+    if auto_search:
+        search_clicked = True
+        st.session_state["open_from_analytics"] = False
+
+        
 
 #========== SEARCH SECTION ==========
 if search_clicked:
+
 
     if date_from > date_to:
         st.error("Invalid date range!")
@@ -303,7 +293,7 @@ if search_clicked:
 
         results = []
 
-        for folder in folders_to_search:        #ALL SECTION (selcted_folders=> Folders_to_search)=
+        for folder in folders_to_search:        
 
             folder_full_path = os.path.join(folder_path, folder)
 
@@ -324,14 +314,14 @@ if search_clicked:
                                 errors="ignore"
                             ) as f:
 
-                                for line in f:
+                                for line in f:  # (line reading)
 
-                                    # TYPE FILTER
-                                    if types_to_search:  #ALL SECTION (selected_types=>types_to_search)
+                                    # TYPE FILTER    (filter by log type)
+                                    if types_to_search:  
 
                                         match_found = False
 
-                                        for log_type in types_to_search:  #ALL SECTION (selected_types=>types_to_search)
+                                        for log_type in types_to_search:  
 
                                             if f"| {log_type.upper()} |" in line.upper():
                                                 match_found = True
@@ -340,20 +330,17 @@ if search_clicked:
                                         if not match_found:
                                             continue
 
-                                    parts = [x.strip() for x in line.split("|")]
+                                    parts = [x.strip() for x in line.split(" | ")]
+                                    source = parts[2].strip()
 
-                                    if len(parts) >= 6:
+                                    if len(parts) >= 4:       #(filter by date range)
 
                                         try:
                                             log_date = datetime.strptime(
                                                 parts[0][:8],
                                                 "%Y%m%d"
                                             ).date()
-                                            if date_from > date_to:
-                                                st.error("Invalid date range!")
-                                                st.stop()
 
-                                            # DATE FILTER
                                             if (
                                                 log_date < date_from
                                                 or
@@ -361,16 +348,42 @@ if search_clicked:
                                             ):
                                                 continue
 
-                                        except:
+                                        except Exception:
                                             continue
+                                        session = ""           
+                                        method = ""
+                                        details = ""
+                                        if source == "Core.Application.WebApi.ApiControllerBase":
+                                            import json
 
+                                            try:
+                                                data = json.loads(parts[3])
+
+                                                session = data.get("SessionKey", "")
+                                                method = data.get("Context", {}).get("Method", "")
+                                                details = data.get("Message", "")
+
+                                            except Exception:
+                                                
+                                                details = parts[3]
+
+                                        elif source == "Instrumentation_Request_Log":
+                                            extra = [x.strip() for x in parts[3].split("|")]
+
+                                            session = extra[0] if len(extra) >= 1 else ""
+                                            method = extra[1] if len(extra) >= 2 else ""
+                                            details = parts[3]
+                                        else:
+                                           details = parts[3] if len(parts) > 3 else ""
+
+                                    
                                         results.append([
-                                            parts[0],  # Timestamp
-                                            parts[1],  # Log Type
-                                            os.path.basename(root),  # Source
-                                            parts[3],  # Session
-                                            parts[4],  # Method
-                                            parts[5][:100]  # Details (shortened)
+                                            parts[0],
+                                            parts[1],
+                                            os.path.basename(root),
+                                            session,
+                                            method,
+                                            details
                                         ])
 
                         except Exception as e:
@@ -389,6 +402,16 @@ if search_clicked:
                     "Details"
                 ]
             )
+            st.session_state.pop("selected_date", None)
+            st.session_state.pop("selected_type", None)
+            
+            if selected_date:
+                df = df[
+                    pd.to_datetime(df["DATE"].str[:8], format="%Y%m%d").dt.date == selected_date
+                ]
+
+            if selected_type:
+                df = df[df["Log Type"] == selected_type]
 
            # Save DataFrame
             st.session_state["result_df"] = df
@@ -426,7 +449,6 @@ if "result_df" in st.session_state:
     col4.metric("❌ Errors", total_error)
 
    #==== PAGINATION ====
-    # ROWS_PER_PAGE = 20
     total_pages = max(
         1,
         (len(df) + ROWS_PER_PAGE - 1) // ROWS_PER_PAGE
@@ -483,7 +505,11 @@ if "result_df" in st.session_state:
     st.markdown("""
     <h3 style='
     text-align:center;
-    background-color:#1f4e79;
+    background: linear-gradient(
+        90deg,
+        #2563eb,
+        #7c3aed
+    );
     color:white;
     padding:10px;
     border-radius:10px;'>
@@ -494,12 +520,6 @@ if "result_df" in st.session_state:
 
     st.dataframe(
         page_df,
-        use_container_width=True,
-        hide_index=True
+        use_container_width=True
+        # hide_index=True
     )
-
-    # st.success(f"{len(df)} records found")
-
-
-    
-

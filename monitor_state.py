@@ -33,9 +33,15 @@ def check_all_logs():
                         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
 
                             for line in f:
+                                parts = [x.strip() for x in line.split("|", 3)]
+                                if len(parts) >= 2:
+                                    level = parts[1].upper()
 
-                                if "ERROR" in line.upper():
-                                    error_count += 1
+                                    if level == "ERROR":
+                                        error_count += 1
+
+                                    
+
 
                     except Exception as e:
                         print(e)
@@ -43,3 +49,4 @@ def check_all_logs():
         folder_errors[folder] = error_count
 
     return folder_errors
+
